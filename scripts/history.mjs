@@ -64,7 +64,7 @@ async function getJson(url, opt) {
 }
 const sources = (from, key) => ({
   BTCIDR: async () => {
-    const f = Math.floor(Date.parse(from + "T00:00:00Z") / 1000), t = Math.floor(Date.now() / 1000) + 86400;
+    const f = Math.max(Math.floor(Date.parse(from + "T00:00:00Z") / 1000), Math.floor(Date.now() / 1000) - 364 * 86400), t = Math.floor(Date.now() / 1000) + 86400;
     const d = await getJson(`https://api.coingecko.com/api/v3/coins/bitcoin/market_chart/range?vs_currency=idr&from=${f}&to=${t}`);
     const m = new Map(); // ambil titik paling awal tiap hari UTC (sekitar 00:00 UTC)
     for (const [ms, v] of d.prices) { const k = day(new Date(ms)); if (!m.has(k) || ms < m.get(k).ms) m.set(k, { ms, v }); }
@@ -114,7 +114,7 @@ async function main() {
   const txs = await getAll("transactions?select=user_id,asset,type,tx_date,qty,price,amount,fee,idr_value,idr_estimate&order=tx_date.asc");
   if (!txs.length) { console.log("Belum ada transaksi."); return; }
   const first = txs.map((t) => t.tx_date).sort()[0], today = day(new Date());
-  const from = mode === "backfill" ? addDays(first, -10) : addDays(today, -7);
+  const from = process.env.FROM_DATE || (mode === "backfill" ? addDays(first, -10) : addDays(today, -7));
   console.log(`Mode ${mode}: mengambil harga dari ${from}`);
 
   let failed = 0; const rows = [];
