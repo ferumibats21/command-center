@@ -1,6 +1,11 @@
 name: Backfill history
 on:
   workflow_dispatch:
+    inputs:
+      from:
+        description: "Tanggal mulai riwayat harga (YYYY-MM-DD), kosongkan untuk otomatis"
+        required: false
+        default: ""
 jobs:
   backfill:
     runs-on: ubuntu-latest
@@ -8,9 +13,14 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       TWELVEDATA_KEY: ${{ secrets.TWELVEDATA_KEY }}
+      FROM_DATE: ${{ inputs.from }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: node scripts/history.mjs backfill
+      - name: Riwayat harga dan nilai harian
+        run: node scripts/history.mjs backfill
+      - name: Ringkasan bulanan
+        if: always()
+        run: node scripts/monthly.mjs
