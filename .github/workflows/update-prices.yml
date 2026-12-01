@@ -20,3 +20,6 @@ jobs:
       - name: Riwayat dan nilai harian
         if: always()
         run: node scripts/history.mjs daily
+      - name: Ringkasan bulanan
+        if: always()
+        run: node scripts/monthly.mjs
