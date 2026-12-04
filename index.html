@@ -397,5 +397,143 @@ document.addEventListener("click",ev=>{const a=ev.target.closest("[data-ret]"),r
  if(a)retExplain(a.dataset.ret);else if(r)retDetail(r.dataset.row);else if(b)retDetail("m:"+b.dataset.bar)});
 {const _o=PG.overview;PG.overview=()=>_o().replace('<div class="g2"><div class="cd"><h3>Asset Allocation</h3>',()=>retCard()+'<div class="g2"><div class="cd"><h3>Asset Allocation</h3>')}
 {const _p=PG.perf;PG.perf=()=>_p().replace('<div class="cd"><h3>Invested Capital vs Market Value</h3>',()=>retCard()+'<div class="cd"><h3>Invested Capital vs Market Value</h3>')}
+ /* ===== return, batang bulanan, pembanding, heatmap ===== */
+{const st=document.createElement("style");st.textContent=".tap{cursor:pointer;border-bottom:1px dotted var(--mu)}tr[data-row]{cursor:pointer}tr[data-row]:hover td{background:var(--cd2)}.bars rect{cursor:pointer}.hmw{overflow-x:auto}.hmg{display:grid;grid-template-columns:38px repeat(12,minmax(34px,1fr)) 52px;gap:3px;align-items:center;margin-bottom:12px;min-width:560px}.hmc{height:28px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#EEF1F6}.hmc[data-cell]{cursor:pointer}.hmh{text-align:center;font-size:11px;color:var(--mu)}.hmy{font-size:11px;color:var(--mu)}";document.head.appendChild(st)}
+let showBench=false,hmMode="price",hmCcy="idr",MON=null,monLoad=false,DP=null,dpLoad=false;
+const dn=s=>Date.parse(s+"T00:00:00Z")/864e5;
+const addD=(s,n)=>new Date(Date.parse(s+"T00:00:00Z")+n*864e5).toISOString().slice(0,10);
+const prevM=m=>{let[y,k]=m.split("-").map(Number);if(--k<1){k=12;y--}return y+"-"+String(k).padStart(2,"0")};
+const tw=v=>v==null?'<span class="mu">—</span>':`<span class="${cl(v)}">${pc(v*100)}</span>`;
+function ensureMon(){if(MON||monLoad)return;monLoad=true;SB.from("price_monthly").select("*").order("month",{ascending:true}).limit(1000).then(r=>{monLoad=false;MON=r.error?{err:r.error.message}:r.data;if(page==="perf")render()})}
+function ensureDP(){if(DP||dpLoad)return;dpLoad=true;SB.from("portfolio_daily").select("day,btc_price,qqq_price,fx").order("day",{ascending:true}).limit(1000).then(r=>{dpLoad=false;DP=r.error?{err:r.error.message}:r.data;if(page==="perf")render()})}
+
+/* --- return per periode --- */
+function retPeriod(rows,from,to){
+ const seg=rows.filter(r=>r.day>=from&&r.day<=to);if(!seg.length)return null;
+ const bi=rows.indexOf(seg[0])-1,base=bi>=0?rows[bi]:null;
+ let g=1,ok=true,prev=base,dep=0,est=false;
+ for(const r of seg){dep+=r.flow;if(r.flags.includes("qqq_idr_cost_estimate"))est=true;
+  if(prev){if(prev.total==null||r.total==null||!(prev.total>0))ok=false;else g*=(r.total-r.flow)/prev.total}prev=r}
+ const last=seg[seg.length-1],v0=base?base.total:0,v1=last.total,steps=seg.length-(base?0:1);
+ const out={from:seg[0].day,to:last.day,base:!!base,v0,v1,dep,est,twr:ok&&steps>=1?g-1:null,xirr:null,xAnn:false,gain:v1==null||v0==null?null:v1-v0-dep};
+ if(v1!=null&&(!base||base.total!=null)){
+  const cf=[];if(base)cf.push([dn(base.day),-base.total]);
+  for(const r of seg)if(r.flow)cf.push([dn(r.day),-r.flow]);
+  cf.push([dn(last.day),v1]);
+  const d0=cf[0][0],T=cf[cf.length-1][0]-d0;
+  if(T>0&&cf.length>1){const f=p=>cf.reduce((a,[d,v])=>a+v*Math.pow(1+p,-(d-d0)/T),0);let lo=-0.9999,hi=100;
+   if(f(lo)*f(hi)<0){for(let i=0;i<200;i++){const m=(lo+hi)/2;f(lo)*f(m)<=0?hi=m:lo=m}const p=(lo+hi)/2;out.xirr=T>=365?Math.pow(1+p,365/T)-1:p;out.xAnn=T>=365}}
+ }
+ return out}
+function periods(){const rows=S.daily||[];if(rows.length<2)return[];const T=today(),mo=T.slice(0,7),yr=T.slice(0,4);
+ const pm=prevM(mo),first=rows[0].day,enough=dn(rows[rows.length-1].day)-dn(first)>=365;
+ return[["mtd","Bulan ini",fm(mo),retPeriod(rows,mo+"-01",T)],["lm","Bulan lalu",fm(pm),retPeriod(rows,pm+"-01",pm+"-31")],["ytd","Tahun ini",yr,retPeriod(rows,yr+"-01-01",T)],["all","Sejak awal","mulai "+fd(first),retPeriod(rows,first,T)],["yoy","12 bulan",enough?"":"butuh data minimal 1 tahun",enough?retPeriod(rows,addD(T,-365),T):null]]}
+function retCard(link){const P0=periods();if(!P0.length)return"";
+ const yr=today().slice(0,4),showY=S.daily[0].day.slice(0,4)<yr,P=P0.filter(p=>p[0]!=="ytd"||showY);
+ const rows=P.map(([k,l,sub,r])=>`<tr data-row="${k}"><td>${l} <span class="mu sm">${sub}</span></td>${r?`<td>${tw(r.twr)}</td><td>${tw(r.xirr)}${r.xAnn?'<span class="mu sm">/thn</span>':""}</td>`:'<td colspan="2" class="mu">belum cukup data</td>'}</tr>`).join("");
+ return`<div class="cd"><div class="hd" style="margin:0 0 6px"><h3 style="margin:0">Return</h3><div class="sm mu">data sampai ${fd(S.daily[S.daily.length-1].day)} · ketuk untuk penjelasan</div></div>
+ <table><tr><th>Periode</th><th><span class="tap" data-ret="twr">TWR</span></th><th><span class="tap" data-ret="xirr">XIRR</span></th></tr>${rows}</table>
+ <div class="sm mu" style="margin-top:10px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">${showY?"":`<span>Baris "Tahun ini" muncul mulai ${+yr+1}, saat angkanya berbeda dari sejak awal</span>`}${link?'<a data-go="perf" style="cursor:pointer;color:var(--tx)">Lihat detail di Performance</a>':""}</div></div>`}
+
+/* --- batang TWR bulanan --- */
+function barsSvg(ms){const rows=S.daily,now=today().slice(0,7),V=ms.map(m=>({m,r:retPeriod(rows,m+"-01",m+"-31")})),n=V.length;if(!n)return"";
+ const mx=Math.max(0.02,...V.map(v=>Math.abs(v.r&&v.r.twr||0))),W=320,H=140,z=62,cw=(W-20)/n,bw=Math.min(34,cw-8);
+ return`<svg class="ch bars" viewBox="0 0 ${W} ${H}"><line x1="10" x2="${W-10}" y1="${z}" y2="${z}" stroke="#293241"/>${V.map((v,i)=>{const t=v.r&&v.r.twr,x=10+i*cw,bx=x+(cw-bw)/2,h=t==null?2:Math.max(2,Math.abs(t)/mx*44),up=t==null||t>=0,y=up?z-h:z,c=t==null?"#293241":up?"var(--gr)":"var(--rd)",part=v.r&&(!v.r.base||v.m===now),sty=part?' fill-opacity="0.35" stroke-dasharray="3 2" stroke="'+c+'"':"";
+  return`<rect data-bar="${v.m}" x="${x}" y="0" width="${cw}" height="${H}" fill="transparent"/><rect data-bar="${v.m}" x="${bx}" y="${y}" width="${bw}" height="${h}" rx="3" fill="${c}"${sty}/><text x="${x+cw/2}" y="${up?y-4:y+h+11}" text-anchor="middle" style="fill:${c==="#293241"?"var(--mu)":c}">${t==null?"—":(t*100).toFixed(1)+"%"}</text><text x="${x+cw/2}" y="${H-4}" text-anchor="middle">${new Date(v.m+"-01T00:00").toLocaleDateString("id-ID",{month:"short"})}</text>`}).join("")}</svg>`}
+function barsCard(){if((S.daily||[]).length<2)return"";const all=months();
+ return`<div class="cd"><h3>TWR per bulan</h3>${barsSvg(all.slice(-12))}<div class="sm mu">Batang pucat bergaris putus: bulan belum penuh${all.length>12?" · menampilkan 12 bulan terakhir":""}</div></div>`}
+
+/* --- pembanding hipotetis --- */
+function benchSeries(){const rows=S.daily||[];if(rows.length<2||!Array.isArray(DP))return null;
+ const px={};DP.forEach(r=>px[r.day]=r);const p0=px[rows[0].day];
+ if(!p0||p0.btc_price==null||p0.qqq_price==null||p0.fx==null)return null;
+ const out=[];let g=1,prev=null;
+ for(const r of rows){if(prev&&prev.total!=null&&r.total!=null&&prev.total>0)g*=(r.total-r.flow)/prev.total;prev=r;const p=px[r.day];
+  out.push({day:r.day,pf:r.total!=null?g*100:null,btc:p&&p.btc_price!=null?p.btc_price/p0.btc_price*100:null,qqq:p&&p.qqq_price!=null&&p.fx!=null?(p.qqq_price*p.fx)/(p0.qqq_price*p0.fx)*100:null})}
+ return out}
+function benchChart(B){const W=640,H=220,L=40,R=10,T=10,Bt=26,v=B.flatMap(p=>[p.pf,p.btc,p.qqq]).filter(x=>x!=null),mn=Math.min(...v),mx=Math.max(...v),pad=(mx-mn)*0.08||1,lo=mn-pad,hi=mx+pad;
+ const x=i=>L+(B.length>1?i*(W-L-R)/(B.length-1):0),y=n=>T+(1-(n-lo)/(hi-lo))*(H-T-Bt),sp=Math.ceil(B.length/7);
+ const ln=(k,c,w,d)=>{let s="",on=0;B.forEach((p,i)=>{if(p[k]==null){on=0;return}s+=(on?"L":"M")+x(i).toFixed(1)+" "+y(p[k]).toFixed(1);on=1});return`<path d="${s}" fill="none" stroke="${c}" stroke-width="${w}"${d?' stroke-dasharray="6 4"':""}/>`};
+ let g="";for(let i=0;i<=4;i++){const n=lo+(hi-lo)*i/4;g+=`<line x1="${L}" x2="${W-R}" y1="${y(n)}" y2="${y(n)}" stroke="#293241" stroke-dasharray="3 4"/><text x="${L-6}" y="${y(n)+3}" text-anchor="end">${Math.round(n)}</text>`}
+ const xl=B.map((p,i)=>i%sp===0?`<text x="${x(i)}" y="${H-8}" text-anchor="middle">${new Date(p.day+"T00:00").toLocaleDateString("id-ID",{day:"numeric",month:"short"})}</text>`:"").join("");
+ const lastOf=k=>{for(let i=B.length-1;i>=0;i--)if(B[i][k]!=null)return B[i][k];return null},f1=n=>n==null?"—":n.toFixed(1).replace(".",",");
+ return`<svg class="ch" viewBox="0 0 ${W} ${H}">${g}${xl}${ln("btc","var(--bt)",2,1)}${ln("qqq","var(--qq)",2,1)}${ln("pf","var(--gr)",2.6,0)}</svg>
+ <div class="lg"><span><i class="dot" style="background:var(--gr)"></i>Portofoliomu (TWR) ${f1(lastOf("pf"))}</span><span><i class="dot" style="background:var(--bt)"></i>BTC saja (putus-putus) ${f1(lastOf("btc"))}</span><span><i class="dot" style="background:var(--qq)"></i>QQQ saja, dalam rupiah (putus-putus) ${f1(lastOf("qqq"))}</span><span>awal = 100</span></div>`}
+function benchCard(){if((S.daily||[]).length<2)return"";let body='<div class="sm mu">Bandingkan TWR portofoliomu dengan seandainya seluruh uang masuk ke BTC saja atau QQQ saja. Hipotetis, bukan hasil nyata.</div>';
+ if(showBench){ensureDP();const B=benchSeries();body=DP===null?'<div class="emp">Memuat…</div>':B?benchChart(B):'<div class="emp">Data pembanding belum tersedia.</div>'}
+ return`<div class="cd"><div class="hd" style="margin:0 0 8px"><h3 style="margin:0">Dibanding menahan satu aset saja</h3><button data-bench="1">${showBench?"Sembunyikan":"Tampilkan"}</button></div>${body}</div>`}
+
+/* --- heatmap per aset --- */
+function monIdx(){const I={BTCIDR:{},QQQ:{},USDIDR:{}};if(Array.isArray(MON))for(const r of MON)if(I[r.symbol])I[r.symbol][r.month]={o:+r.open_val,c:+r.close_val};return I}
+function assetRet(a,m,I,ccy){
+ const pt=(mm,w)=>{const b=I.BTCIDR[mm],q=I.QQQ[mm],f=I.USDIDR[mm];
+  if(a==="BTC"){if(!b)return null;return ccy==="idr"?b[w]:(f?b[w]/f[w]:null)}
+  if(!q)return null;return ccy==="idr"?(f?q[w]*f[w]:null):q[w]};
+ let s=pt(prevM(m),"c"),part=false;if(s==null){s=pt(m,"o");part=true}
+ const e=pt(m,"c");if(s==null||e==null||!(s>0))return null;
+ return{r:e/s-1,s,e,part:part||m===today().slice(0,7)}}
+function contrib(a,m){const k=a==="BTC"?"btc":"qqq",rows=S.daily||[],inM=rows.filter(r=>r.day.slice(0,7)===m);if(!inM.length)return null;
+ const pr=rows.filter(r=>r.day<m+"-01"),v0=pr.length?(pr[pr.length-1][k]||0):0,v1=inM[inM.length-1][k];if(v1==null)return null;
+ const flow=S.tx.filter(t=>t.asset===a&&t.date.slice(0,7)===m).reduce((x,t)=>x+(+t.idr||0)*(t.type==="Sell"?-1:1),0);
+ return{c:v1-v0-flow,v0,v1,flow,part:!pr.length||m===today().slice(0,7)}}
+const hcol=(v,cap)=>{const a=Math.min(1,Math.abs(v)/cap)*0.85+0.1;return v>=0?`rgba(62,207,142,${a.toFixed(2)})`:`rgba(240,96,93,${a.toFixed(2)})`};
+const fp=v=>(v>0?"+":v<0?"-":"")+Math.abs(v).toFixed(1).replace(".",",");
+const fc=v=>(v>0?"+":v<0?"-":"")+String(sh(Math.abs(v))).replace(".",",");
+function heatAsset(a){
+ const now=today().slice(0,7),price=hmMode==="price",V={},meta={};
+ if(price){const I=monIdx(),sym=a==="BTC"?"BTCIDR":"QQQ";for(const m of Object.keys(I[sym])){const x=assetRet(a,m,I,hmCcy);if(x){V[m]=x.r*100;meta[m]=x}}}
+ else for(const m of months()){const x=contrib(a,m);if(x){V[m]=x.c;meta[m]=x}}
+ const ms=Object.keys(V).sort();if(!ms.length)return"";
+ const y0=+ms[0].slice(0,4),y1=+now.slice(0,4),cap=price?(a==="BTC"?40:10):Math.max(1e5,...ms.map(m=>Math.abs(V[m])));
+ const badge=a==="BTC"?"background:#f7931a22;color:var(--bt)":"background:#7c8cff22;color:var(--qq)";
+ let h=`<div style="margin:0 0 4px"><span class="pill" style="${badge}">${a}</span></div><div class="hmg"><div></div>${["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"].map(x=>`<div class="hmh">${x}</div>`).join("")}<div class="hmh">Tahun</div>`;
+ const sum=Array(12).fill(0),cnt=Array(12).fill(0);
+ for(let y=y0;y<=y1;y++){h+=`<div class="hmy">${y}</div>`;let tot=price?1:0,has=false;
+  for(let i=0;i<12;i++){const m=y+"-"+String(i+1).padStart(2,"0"),v=V[m];
+   if(v==null){h+='<div style="height:28px"></div>';continue}
+   has=true;sum[i]+=v;cnt[i]++;if(price)tot*=1+v/100;else tot+=v;
+   h+=`<div class="hmc" data-cell="${a}|${m}" style="background:${hcol(v,cap)};${meta[m].part?"outline:1px dashed #EEF1F6;outline-offset:-2px":""}">${price?fp(v):fc(v)}</div>`}
+  const ty=price?(tot-1)*100:tot;
+  h+=`<div class="hmc" style="border:1px solid var(--ln);font-weight:500;color:${ty>=0?"var(--gr)":"var(--rd)"}">${has?(price?fp(ty):fc(ty)):""}</div>`}
+ if(price){h+='<div class="hmy">Rata2</div>';for(let i=0;i<12;i++){if(cnt[i]>=3){const av=sum[i]/cnt[i];h+=`<div class="hmh" style="color:${av>=0?"var(--gr)":"var(--rd)"}">${fp(av)}</div>`}else h+='<div class="hmh">—</div>'}h+="<div></div>"}
+ h+="</div>";
+ if(price&&Math.max(...cnt)<3)h+=`<div class="sm mu" style="margin:-6px 0 12px">${a} baru punya data kurang dari tiga tahun, jadi rata-rata bulan belum ditampilkan</div>`;
+ return h}
+function heatCard(){const price=hmMode==="price";if(price)ensureMon();
+ const tg=`<div class="hd" style="margin:0 0 12px"><div class="seg"><button class="${price?"on":""}" data-hm="price">Harga aset</button><button class="${price?"":"on"}" data-hm="contrib">Kontribusi ke portofolio</button></div>${price?`<div class="seg"><button class="${hmCcy==="idr"?"on":""}" data-ccy="idr">Rupiah</button><button class="${hmCcy==="nat"?"on":""}" data-ccy="nat">Mata uang asli</button></div>`:""}</div>`;
+ const lg='<div class="lg" style="align-items:center"><span>turun</span><span style="display:inline-block;width:120px;height:8px;border-radius:4px;background:linear-gradient(90deg,rgba(240,96,93,.95),rgba(240,96,93,.12),rgba(62,207,142,.12),rgba(62,207,142,.95))"></span><span>naik</span><span>garis putus-putus: bulan belum penuh · kosong: belum ada data · ketuk sel untuk rincian</span></div>';
+ let body;
+ if(price&&MON===null)body='<div class="emp">Memuat data bulanan…</div>';
+ else if(price&&(!Array.isArray(MON)||!MON.length))body='<div class="emp">Data harga bulanan belum tersedia. Pastikan tabel <b>price_monthly</b> sudah dibuat dan workflow Backfill history sudah dijalankan.</div>';
+ else if(!price&&!(S.daily||[]).length)body='<div class="emp">Belum ada data harian.</div>';
+ else{const note=price?"Return harga asetnya sendiri, tidak terpengaruh kapan kamu membeli."+(hmCcy==="nat"?" BTC dalam USD dihitung dari BTC/IDR dibagi USD/IDR.":""):"Untung/rugi rupiah tiap aset per bulan: perubahan nilai dikurangi setoran."+(S.tx.some(t=>t.asset==="QQQ"&&t.est)?" Angka QQQ memuat estimasi modal rupiah.":"");
+  body='<div class="hmw">'+heatAsset("BTC")+heatAsset("QQQ")+"</div>"+lg+`<div class="sm mu" style="margin-top:8px">${note}</div>`}
+ return`<div class="cd"><h3>Performa bulanan per aset</h3>${tg}${body}</div>`}
+function heatDetail(a,m){const end='<div style="margin-top:14px;text-align:right"><button data-a="cm">Tutup</button></div>';
+ if(hmMode==="price"){const x=assetRet(a,m,monIdx(),hmCcy);if(!x)return;const f=v=>hmCcy==="idr"?idr(v):usd(v);
+  modal(`<h3>${a} · ${fm(m)}</h3><div class="g2" style="margin-top:8px">${stat("Return harga",tw(x.r))}${stat("Mata uang",hmCcy==="idr"?"Rupiah":"Mata uang asli")}${stat("Harga awal",f(x.s))}${stat("Harga akhir",f(x.e))}</div>${x.part?'<div class="note" style="margin-top:10px">Bulan ini belum penuh, atau datanya baru mulai di tengah bulan, jadi return-nya parsial.</div>':""}${a==="BTC"&&hmCcy==="nat"?'<div class="sm mu" style="margin-top:8px">BTC dalam USD dihitung dari BTC/IDR dibagi USD/IDR.</div>':""}${end}`)}
+ else{const x=contrib(a,m);if(!x)return;
+  modal(`<h3>${a} · ${fm(m)}</h3><div class="g2" style="margin-top:8px">${stat("Nilai awal",idr(x.v0))}${stat("Setoran bulan ini",idr(x.flow))}${stat("Nilai akhir",idr(x.v1))}${stat("Kontribusi",`<span class="${cl(x.c)}">${idr(x.c)}</span>`)}</div>${x.part?'<div class="note" style="margin-top:10px">Bulan pertama atau bulan berjalan: belum penuh.</div>':""}${a==="QQQ"&&S.tx.some(t=>t.asset==="QQQ"&&t.est)?'<div class="note" style="margin-top:10px">Setoran QQQ memuat estimasi modal rupiah, jadi kontribusinya ikut kurang pasti.</div>':""}${end}`)}}
+
+/* --- rincian dan penjelasan --- */
+function retDetail(key){let label,r;
+ if(key.startsWith("m:")){const m=key.slice(2);label=fm(m);r=retPeriod(S.daily,m+"-01",m+"-31")}
+ else{const p=periods().find(x=>x[0]===key);if(!p)return;label=p[1]+" "+p[2];r=p[3]}
+ if(!r){modal(`<h3>${label}</h3><p class="mu">Belum cukup data untuk periode ini.</p><div style="text-align:right"><button data-a="cm">Tutup</button></div>`);return}
+ modal(`<h3>${label}</h3><div class="sm mu">${fd(r.from)} sampai ${fd(r.to)}${r.base?"":" · dimulai dari pembelian pertama, jadi parsial"}</div>
+ <div class="g2" style="margin-top:12px">${stat("Nilai awal",r.base?idr(r.v0):"—")}${stat("Setoran periode",idr(r.dep))}${stat("Perubahan karena pasar",idr(r.gain),cl(r.gain))}${stat("Nilai akhir",idr(r.v1))}${stat("TWR",tw(r.twr))}${stat("XIRR"+(r.xAnn?" (per tahun)":" (hasil periode)"),tw(r.xirr))}</div>
+ ${r.est?'<div class="note" style="margin-top:10px">Periode ini memuat estimasi modal rupiah QQQ, jadi angkanya ikut kurang pasti sampai kamu rekonsiliasi.</div>':""}
+ <div style="margin-top:14px;text-align:right"><button data-a="cm">Tutup</button></div>`)}
+function retExplain(k){const al=(periods().find(x=>x[0]==="all")||[])[3],t=al&&al.twr,x=al&&al.xirr,end='<div style="margin-top:14px;text-align:right"><button data-a="cm">Tutup</button></div>';
+ if(k==="twr")modal(`<h3>TWR · time-weighted return</h3><p>Mengukur <b>seberapa baik asetnya sendiri</b>, tanpa terpengaruh kapan dan berapa kamu menyetor. Return tiap hari dihitung setelah setoran hari itu dikeluarkan, lalu semua hari dikalikan berantai.</p>${t!=null?`<p class="mu">Dari datamu: TWR sejak awal ${pc(t*100)}. Artinya, seolah seluruh uangmu masuk di awal dan tidak pernah ditambah, nilainya berubah sekitar ${pc(t*100)} sampai sekarang. Pembelian rutinmu tidak dihitung sebagai untung.</p>`:""}<p class="sm mu">Cocok untuk membandingkan dengan BTC atau QQQ saja.</p>${end}`);
+ else modal(`<h3>XIRR · money-weighted return</h3><p>Mengukur <b>hasil dari uang yang benar-benar kamu setor</b>, dengan memperhitungkan tanggal dan besar setiap setoran. Periode di bawah 1 tahun ditampilkan sebagai hasil periode (bukan per tahun), supaya tidak muncul angka ekstrem.</p>${t!=null&&x!=null?`<p class="mu">Dari datamu: XIRR sejak awal ${pc(x*100)} dan TWR ${pc(t*100)}. Selisihnya ${pc((x-t)*100)}: ${x<t?"pada periode ini, waktu setoranmu menurunkan hasil dibanding aset yang ditahan sejak awal.":"pada periode ini, waktu setoranmu menambah hasil dibanding aset yang ditahan sejak awal."} Periodenya masih pendek, jadi jangan disimpulkan terlalu jauh.</p>`:""}${end}`)}
+
+/* --- klik dan pemasangan ke halaman --- */
+document.addEventListener("click",ev=>{const g=s=>ev.target.closest(s),a=g("[data-ret]"),r=g("tr[data-row]"),b=g("[data-bar]"),be=g("[data-bench]"),hm=g("[data-hm]"),cc=g("[data-ccy]"),ce=g("[data-cell]");
+ if(a)retExplain(a.dataset.ret);else if(r)retDetail(r.dataset.row);else if(b)retDetail("m:"+b.dataset.bar);
+ else if(be){showBench=!showBench;render()}else if(hm){hmMode=hm.dataset.hm;render()}else if(cc){hmCcy=cc.dataset.ccy;render()}
+ else if(ce){const[x,m]=ce.dataset.cell.split("|");heatDetail(x,m)}});
+{const _o=PG.overview;PG.overview=()=>_o().replace('<div class="g2"><div class="cd"><h3>Asset Allocation</h3>',()=>retCard(true)+'<div class="g2"><div class="cd"><h3>Asset Allocation</h3>')}
+{const _p=PG.perf;PG.perf=()=>_p().replace('<div class="cd"><h3>Invested Capital vs Market Value</h3>',()=>retCard(false)+barsCard()+benchCard()+heatCard()+'<div class="cd"><h3>Invested Capital vs Market Value</h3>')}
  start();
 </script></body></html>
