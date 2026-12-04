@@ -347,5 +347,55 @@ document.addEventListener("mouseover",ev=>{const t=ev.target;if(!t.dataset||t.da
  $("#tip").innerHTML=`<b>${fd(p.m)}</b><br>Modal: ${idr(p.cap)}<br>Nilai: ${p.mv==null?'<span class="wn">harga belum ada</span>':idr(p.mv)}<br>Untung/rugi: <span class="${cl(u)}">${idr(u)}</span><br>Perubahan hari itu: <span class="${cl(dd)}">${idr(dd)} (${pc(dp)})</span>${p.flow?`<br><span class="mu">Setoran hari itu: ${idr(p.flow)}</span>`:""}${p.flags&&p.flags.length?`<br><span class="mu">${p.flags.join(", ")}</span>`:""}`;$("#tip").style.display="block"});
 document.addEventListener("click",ev=>{const b=ev.target.closest("[data-view]");if(b){view=b.dataset.view;render()}});
 {const _ov=PG.overview;PG.overview=()=>_ov().replace('<div class="seg">','<div class="seg"><button class="'+(view==="D"?"on":"")+'" data-view="D">Harian</button><button class="'+(view==="M"?"on":"")+'" data-view="M">Bulanan</button></div> <div class="seg">')}
-start();
+/* ===== return periodik: TWR & XIRR ===== */
+{const st=document.createElement("style");st.textContent=".tap{cursor:pointer;border-bottom:1px dotted var(--mu)}tr[data-row]{cursor:pointer}tr[data-row]:hover td{background:var(--cd2)}.bars rect{cursor:pointer}";document.head.appendChild(st)}
+const dn=s=>Date.parse(s+"T00:00:00Z")/864e5;
+const addD=(s,n)=>new Date(Date.parse(s+"T00:00:00Z")+n*864e5).toISOString().slice(0,10);
+const tw=v=>v==null?'<span class="mu">—</span>':`<span class="${cl(v)}">${pc(v*100)}</span>`;
+function retPeriod(rows,from,to){
+ const seg=rows.filter(r=>r.day>=from&&r.day<=to);if(!seg.length)return null;
+ const bi=rows.indexOf(seg[0])-1,base=bi>=0?rows[bi]:null;
+ let g=1,ok=true,prev=base,dep=0,est=false;
+ for(const r of seg){dep+=r.flow;if(r.flags.includes("qqq_idr_cost_estimate"))est=true;
+  if(prev){if(prev.total==null||r.total==null||!(prev.total>0))ok=false;else g*=(r.total-r.flow)/prev.total}prev=r}
+ const last=seg[seg.length-1],v0=base?base.total:0,v1=last.total,steps=seg.length-(base?0:1);
+ const out={from:seg[0].day,to:last.day,base:!!base,v0,v1,dep,est,twr:ok&&steps>=1?g-1:null,xirr:null,xAnn:false,gain:v1==null||v0==null?null:v1-v0-dep};
+ if(v1!=null&&(!base||base.total!=null)){
+  const cf=[];if(base)cf.push([dn(base.day),-base.total]);
+  for(const r of seg)if(r.flow)cf.push([dn(r.day),-r.flow]);
+  cf.push([dn(last.day),v1]);
+  const d0=cf[0][0],T=cf[cf.length-1][0]-d0;
+  if(T>0&&cf.length>1){const f=p=>cf.reduce((a,[d,v])=>a+v*Math.pow(1+p,-(d-d0)/T),0);let lo=-0.9999,hi=100;
+   if(f(lo)*f(hi)<0){for(let i=0;i<200;i++){const m=(lo+hi)/2;f(lo)*f(m)<=0?hi=m:lo=m}const p=(lo+hi)/2;out.xirr=T>=365?Math.pow(1+p,365/T)-1:p;out.xAnn=T>=365}}
+ }
+ return out}
+function periods(){const rows=S.daily||[];if(rows.length<2)return[];const T=today(),mo=T.slice(0,7),yr=T.slice(0,4);
+ let[y,m]=mo.split("-").map(Number);if(--m<1){m=12;y--}const pm=y+"-"+String(m).padStart(2,"0");
+ const first=rows[0].day,enough=dn(rows[rows.length-1].day)-dn(first)>=365;
+ return[["mtd","Bulan ini",fm(mo),retPeriod(rows,mo+"-01",T)],["lm","Bulan lalu",fm(pm),retPeriod(rows,pm+"-01",pm+"-31")],["ytd","Tahun ini",yr,retPeriod(rows,yr+"-01-01",T)],["all","Sejak awal","mulai "+fd(first),retPeriod(rows,first,T)],["yoy","12 bulan",enough?"":"butuh data minimal 1 tahun",enough?retPeriod(rows,addD(T,-365),T):null]]}
+function barsSvg(){const rows=S.daily,ms=months(),V=ms.map(m=>({m,r:retPeriod(rows,m+"-01",m+"-31")})),n=V.length;if(!n)return"";
+ const mx=Math.max(0.02,...V.map(v=>Math.abs(v.r&&v.r.twr||0))),W=320,H=140,z=62,cw=(W-20)/n,bw=Math.min(34,cw-8);
+ return`<svg class="ch bars" viewBox="0 0 ${W} ${H}"><line x1="10" x2="${W-10}" y1="${z}" y2="${z}" stroke="#293241"/>${V.map((v,i)=>{const t=v.r&&v.r.twr,x=10+i*cw,bx=x+(cw-bw)/2,h=t==null?2:Math.max(2,Math.abs(t)/mx*44),up=t==null||t>=0,y=up?z-h:z,c=t==null?"#293241":up?"var(--gr)":"var(--rd)";
+  return`<rect data-bar="${v.m}" x="${x}" y="0" width="${cw}" height="${H}" fill="transparent"/><rect data-bar="${v.m}" x="${bx}" y="${y}" width="${bw}" height="${h}" rx="3" fill="${c}"/><text x="${x+cw/2}" y="${up?y-4:y+h+11}" text-anchor="middle" style="fill:${c==="#293241"?"var(--mu)":c}">${t==null?"—":(t*100).toFixed(1)+"%"}</text><text x="${x+cw/2}" y="${H-4}" text-anchor="middle">${new Date(v.m+"-01T00:00").toLocaleDateString("id-ID",{month:"short"})}</text>`}).join("")}</svg>`}
+function retCard(){const P=periods();if(!P.length)return"";
+ const rows=P.map(([k,l,sub,r])=>`<tr data-row="${k}"><td>${l} <span class="mu sm">${sub}</span></td>${r?`<td>${tw(r.twr)}</td><td>${tw(r.xirr)}${r.xAnn?'<span class="mu sm">/thn</span>':""}</td>`:'<td colspan="2" class="mu">belum cukup data</td>'}</tr>`).join("");
+ return`<div class="cd"><div class="hd" style="margin:0 0 8px"><h3 style="margin:0">Return</h3><div class="sm mu">data sampai ${fd(S.daily[S.daily.length-1].day)} · ketuk untuk penjelasan</div></div>
+ <table><tr><th>Periode</th><th><span class="tap" data-ret="twr">TWR</span></th><th><span class="tap" data-ret="xirr">XIRR</span></th></tr>${rows}</table>
+ <div class="sm mu" style="margin:14px 0 4px">TWR per bulan (Mei parsial, mulai 18 Mei)</div>${barsSvg()}</div>`}
+function retDetail(key){let label,r;
+ if(key.startsWith("m:")){const m=key.slice(2);label=fm(m);r=retPeriod(S.daily,m+"-01",m+"-31")}
+ else{const p=periods().find(x=>x[0]===key);if(!p)return;label=p[1]+" "+p[2];r=p[3]}
+ if(!r){modal(`<h3>${label}</h3><p class="mu">Belum cukup data untuk periode ini.</p><div style="text-align:right"><button data-a="cm">Tutup</button></div>`);return}
+ modal(`<h3>${label}</h3><div class="sm mu">${fd(r.from)} sampai ${fd(r.to)}${r.base?"":" · dimulai dari pembelian pertama, jadi parsial"}</div>
+ <div class="g2" style="margin-top:12px">${stat("Nilai awal",r.base?idr(r.v0):"—")}${stat("Setoran periode",idr(r.dep))}${stat("Perubahan karena pasar",idr(r.gain),cl(r.gain))}${stat("Nilai akhir",idr(r.v1))}${stat("TWR",tw(r.twr))}${stat("XIRR"+(r.xAnn?" (per tahun)":" (hasil periode)"),tw(r.xirr))}</div>
+ ${r.est?'<div class="note" style="margin-top:10px">Periode ini memuat estimasi modal rupiah QQQ, jadi angkanya ikut kurang pasti sampai kamu rekonsiliasi.</div>':""}
+ <div style="margin-top:14px;text-align:right"><button data-a="cm">Tutup</button></div>`)}
+function retExplain(k){const al=(periods().find(x=>x[0]==="all")||[])[3],t=al&&al.twr,x=al&&al.xirr,end='<div style="margin-top:14px;text-align:right"><button data-a="cm">Tutup</button></div>';
+ if(k==="twr")modal(`<h3>TWR · time-weighted return</h3><p>Mengukur <b>seberapa baik asetnya sendiri</b>, tanpa terpengaruh kapan dan berapa kamu menyetor. Return tiap hari dihitung setelah setoran hari itu dikeluarkan, lalu semua hari dikalikan berantai.</p>${t!=null?`<p class="mu">Dari datamu: TWR sejak awal ${pc(t*100)}. Artinya, seolah seluruh uangmu masuk di awal dan tidak pernah ditambah, nilainya berubah sekitar ${pc(t*100)} sampai sekarang. Pembelian rutinmu tidak dihitung sebagai untung.</p>`:""}<p class="sm mu">Cocok untuk membandingkan dengan BTC atau QQQ saja.</p>${end}`);
+ else modal(`<h3>XIRR · money-weighted return</h3><p>Mengukur <b>hasil dari uang yang benar-benar kamu setor</b>, dengan memperhitungkan tanggal dan besar setiap setoran. Periode di bawah 1 tahun ditampilkan sebagai hasil periode (bukan per tahun), supaya tidak muncul angka ekstrem.</p>${t!=null&&x!=null?`<p class="mu">Dari datamu: XIRR sejak awal ${pc(x*100)} dan TWR ${pc(t*100)}. Selisihnya ${pc((x-t)*100)}: ${x<t?"pada periode ini, waktu setoranmu menurunkan hasil dibanding aset yang ditahan sejak awal.":"pada periode ini, waktu setoranmu menambah hasil dibanding aset yang ditahan sejak awal."} Periodenya masih pendek, jadi jangan disimpulkan terlalu jauh.</p>`:""}${end}`)}
+document.addEventListener("click",ev=>{const a=ev.target.closest("[data-ret]"),r=ev.target.closest("tr[data-row]"),b=ev.target.closest("[data-bar]");
+ if(a)retExplain(a.dataset.ret);else if(r)retDetail(r.dataset.row);else if(b)retDetail("m:"+b.dataset.bar)});
+{const _o=PG.overview;PG.overview=()=>_o().replace('<div class="g2"><div class="cd"><h3>Asset Allocation</h3>',()=>retCard()+'<div class="g2"><div class="cd"><h3>Asset Allocation</h3>')}
+{const _p=PG.perf;PG.perf=()=>_p().replace('<div class="cd"><h3>Invested Capital vs Market Value</h3>',()=>retCard()+'<div class="cd"><h3>Invested Capital vs Market Value</h3>')}
+ start();
 </script></body></html>
