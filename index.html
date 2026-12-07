@@ -485,5 +485,193 @@ document.addEventListener("click",ev=>{const g=s=>ev.target.closest(s),a=g("[dat
  else if(ce){const[x,m]=ce.dataset.cell.split("|");heatDetail(x,m)}});
 {const _o=PG.overview;PG.overview=()=>_o().replace('<div class="g2"><div class="cd"><h3>Asset Allocation</h3>',()=>retCard(true)+'<div class="g2"><div class="cd"><h3>Asset Allocation</h3>')}
 {const _p=PG.perf;PG.perf=()=>_p().replace('<div class="cd"><h3>Invested Capital vs Market Value</h3>',()=>retCard(false)+barsCard()+benchCard()+heatCard()+'<div class="cd"><h3>Invested Capital vs Market Value</h3>')}
+ /* ===== penyederhanaan, pencatatan baru, dan fitur tambahan ===== */
+let uHide=false;try{uHide=!!localStorage.getItem("hide")}catch(x){}
+let uPend=null;
+{const st=document.createElement("style");st.textContent=".hide-on #tip{display:none!important}#sv{position:fixed;right:14px;bottom:78px;background:var(--cd2);border:1px solid var(--ln);border-radius:99px;padding:6px 12px;font-size:12px;display:none;z-index:35}#sv.err{border-color:var(--rd);color:var(--rd)}.bt2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bt2 button{padding:14px;font-size:15px}.bt2 .on{background:var(--cd2);border-color:var(--mu);font-weight:600}details.tb summary{cursor:pointer;color:var(--mu);font-size:13px;margin:12px 0 8px}";document.head.appendChild(st);const sv=document.createElement("div");sv.id="sv";document.body.appendChild(sv);document.body.classList.toggle("hide-on",uHide)}
+NAV.length=0;[["overview","🏠","Overview"],["portfolio","💼","My Portfolio"],["tx","🧾","Transactions"],["perf","📈","Performance"],["review","📅","Monthly Review"],["settings","⚙️","Settings"]].forEach(n=>NAV.push(n));
+
+/* --- status penyimpanan yang jujur --- */
+function uSet(s,m){const b=$("#sv");if(!b)return;clearTimeout(uSet.t);
+ if(s==="busy"){b.className="";b.textContent="Menyimpan…";b.style.display="block"}
+ else if(s==="ok"){b.className="";b.textContent="Tersimpan";b.style.display="block";uSet.t=setTimeout(()=>{b.style.display="none"},1800)}
+ else{b.className="err";b.innerHTML='Gagal menyimpan · <a data-a="retry" style="cursor:pointer;text-decoration:underline">coba lagi</a>';b.title=m||"";b.style.display="block"}}
+async function sync(){
+ while(syncing)await new Promise(r=>setTimeout(r,100));syncing=true;uSet("busy");
+ const ck=r=>{if(r.error)throw r.error},chg=(a,b)=>a.filter(x=>{const o=b.find(y=>y.id===x.id);return!o||JSON.stringify(o)!==JSON.stringify(x)}),del=(a,b)=>b.filter(o=>!a.some(x=>x.id===o.id)).map(o=>o.id);
+ try{
+  let c=chg(S.tx,LAST.tx);
+  if(c.length)ck(await SB.from("transactions").upsert(c.map(t=>({id:t.id,asset:t.asset,type:t.type,tx_date:t.date,qty:t.qty,price:t.price,amount:t.amount,fee:t.fee||0,currency:t.cur,idr_value:t.idr,idr_estimate:!!t.est,venue:t.venue||null,notes:t.notes||null}))));
+  c=del(S.tx,LAST.tx);if(c.length)ck(await SB.from("transactions").delete().in("id",c));
+  c=chg(S.cash,LAST.cash);
+  if(c.length)ck(await SB.from("cash_entries").upsert(c.map(x=>({id:x.id,entry_date:x.date,type:x.type,amount:x.amount,note:x.note||null}))));
+  c=del(S.cash,LAST.cash);if(c.length)ck(await SB.from("cash_entries").delete().in("id",c));
+  c=S.snaps.filter(x=>!LAST.snaps.some(o=>o.id===x.id));
+  if(c.length)ck(await SB.from("snapshots").insert(c.map(x=>{const{id,date,...rest}=x;return{id,snap_date:date,data:rest}})));
+  if(JSON.stringify([S.set,S.market])!==JSON.stringify([LAST.set,LAST.market]))ck(await SB.from("settings").upsert({user_id:UID,data:{set:S.set,market:S.market}}));
+  const M={btc:["BTCIDR","IDR"],qqq:["QQQ","USD"],fx:["USDIDR","IDR"]};
+  for(const k in M){const p=S.prices[k];if(p&&p.src==="manual"&&JSON.stringify(p)!==JSON.stringify(LAST.prices[k]))ck(await SB.from("prices").insert({symbol:M[k][0],value:p.v,currency:M[k][1],price_type:"manual",source:"manual (input di web)",as_of:new Date(p.ts).toISOString()}))}
+  LAST=clone(S);syncing=false;uSet("ok");return true
+ }catch(x){syncing=false;uSet("err",x.message||String(x));return false}}
+async function saveNow(){clearTimeout(timer);return await sync()}
+
+/* --- riwayat harian dihitung ulang di browser --- */
+async function uLoadDP(){let all=[],off=0;for(;;){const r=await SB.from("portfolio_daily").select("day,btc_price,qqq_price,fx").order("day",{ascending:true}).range(off,off+999);if(r.error)throw r.error;all=all.concat(r.data);if(r.data.length<1000)break;off+=1000}return all}
+function uCompute(){
+ const tx=[...S.tx].sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);if(!tx.length||!Array.isArray(DP)||!DP.length)return[];
+ const P={BTC:{q:0,ci:0,c:0,miss:0,est:0},QQQ:{q:0,ci:0,c:0,miss:0,est:0}},px=DP.slice().sort((a,b)=>a.day<b.day?-1:1),out=[],end=today();
+ let i=0,j=0,bp=null,qp=null,fx=null;
+ for(let d=tx[0].date;d<=end;d=addD(d,1)){let flow=0;
+  while(i<tx.length&&tx[i].date<=d){const t=tx[i++],p=P[t.asset],q=+t.qty,fee=+t.fee||0,id=t.idr==null||t.idr===""?null:+t.idr;
+   if(t.type==="Buy"){p.q+=q;p.c+=+t.amount+fee;if(id==null)p.miss=1;else{p.ci+=id;flow+=id}if(t.est)p.est=1}
+   else{const f=p.q>0?Math.min(1,q/p.q):0;if(id!=null)flow-=id;p.c-=p.c*f;p.ci-=p.ci*f;p.q=Math.max(0,p.q-q)}}
+  while(j<px.length&&px[j].day<=d){if(px[j].btc_price!=null)bp=+px[j].btc_price;if(px[j].qqq_price!=null)qp=+px[j].qqq_price;if(px[j].fx!=null)fx=+px[j].fx;j++}
+  const bv=P.BTC.q===0?0:bp==null?null:P.BTC.q*bp,qv=P.QQQ.q===0?0:(qp==null||fx==null)?null:P.QQQ.q*qp*fx;
+  out.push({day:d,btc:bv,qqq:qv,total:bv==null||qv==null?null:bv+qv,cost:P.BTC.ci+P.QQQ.ci,flow,flags:P.QQQ.est?["qqq_idr_cost_estimate"]:[]})}
+ return out}
+function uRebuild(){if(Array.isArray(DP)&&DP.length){const d=uCompute();S.daily=d}}
+async function load(){
+ const q=t=>SB.from(t).select("*"),lp=y=>SB.from("prices").select("*").eq("symbol",y).order("as_of",{ascending:false}).limit(1);
+ const R=await Promise.all([q("transactions"),q("cash_entries"),q("snapshots"),q("settings"),lp("BTCIDR"),lp("QQQ"),lp("USDIDR"),SB.from("portfolio_daily").select("day,btc_value,qqq_value,total_value,cost_basis_idr,cash_flow_idr,flags").order("day",{ascending:true}).limit(1000)]);
+ R.forEach(r=>{if(r.error)throw r.error});
+ const [tx,ca,sn,se,pb,pq,pf,pd]=R,n=x=>x==null?null:+x;
+ S=D0();
+ S.daily=pd.data.map(r=>({day:r.day,btc:n(r.btc_value),qqq:n(r.qqq_value),total:n(r.total_value),cost:n(r.cost_basis_idr),flow:n(r.cash_flow_idr)||0,flags:r.flags||[]}));
+ S.tx=tx.data.map(r=>({id:r.id,asset:r.asset,type:r.type,date:r.tx_date,qty:+r.qty,price:n(r.price),amount:+r.amount,fee:+r.fee,cur:r.currency,idr:n(r.idr_value),est:r.idr_estimate,venue:r.venue||"",notes:r.notes||""}));
+ S.cash=ca.data.map(r=>({id:r.id,date:r.entry_date,type:r.type,amount:+r.amount,note:r.note||""}));
+ S.snaps=sn.data.map(r=>({...r.data,id:r.id,date:r.snap_date}));
+ const d=se.data[0]?.data||{},st=d.set||d;["budget","day","tz","targetBTC"].forEach(k=>{if(st[k]!=null)S.set[k]=st[k]});S.market=d.market||{};
+ [["btc",pb],["qqq",pq],["fx",pf]].forEach(([k,r])=>{const x=r.data[0];if(x)S.prices[k]={v:+x.value,ts:Date.parse(x.as_of),src:x.source,type:x.price_type,cur:x.currency}});
+ try{DP=await uLoadDP();uRebuild()}catch(x){}
+ LAST=clone(S)}
+
+/* --- menyembunyikan angka --- */
+const uEye='<svg class="i" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+function uMask(s){return uHide?s.replace(/Rp ?[\d.,]+/g,"Rp ••••••").replace(/US\$[\d.,]+/g,"US$•••").replace(/\b\d+(?:[.,]\d+)?(?:jt|rb)\b/g,"•••"):s}
+function modal(h){$("#mb").innerHTML=uMask(h);$("#md").classList.add("on")}
+function render(){const y=scrollY;
+ $("#nv").innerHTML=`<div class="logo">INVESTMENT COMMAND CENTER</div><div class="tag">Track Smart. Invest Consistently. Build Wealth.</div>`+NAV.map(n=>`<a class="${n[0]===page?"on":""}" data-go="${n[0]}" title="${n[2]}">${n[1]}<span>${n[2]}</span></a>`).join("")+`<a data-hide="1" title="Sembunyikan angka" style="margin-top:auto">${uEye}<span>${uHide?"Tampilkan angka":"Sembunyikan angka"}</span></a>`;
+ $("#pg").innerHTML=uMask(skin(PG[page]()));$("#nv").innerHTML=skin($("#nv").innerHTML);scrollTo(0,y)}
+
+/* --- form pencatatan baru --- */
+function uHold(a,d,skip){let q=0;for(const t of S.tx){if(t.asset!==a||t.id===skip||t.date>d)continue;q+=t.type==="Buy"?+t.qty:-t.qty}return q}
+function uMkt(a,d){if(!Array.isArray(DP))return null;let v=null;for(const r of DP){if(r.day>d)break;const x=a==="BTC"?r.btc_price:r.qqq_price;if(x!=null)v=+x}return v}
+function uFx(d){let v=null;if(Array.isArray(DP))for(const r of DP){if(r.day>d)break;if(r.fx!=null)v=+r.fx}return v!=null?v:(S.prices.fx&&S.prices.fx.v)||null}
+function txForm(t){t=t||{};const asset=t.asset||"BTC",q=asset==="QQQ",sell=t.type==="Sell",linked=t.id?S.cash.some(c=>(c.note||"").startsWith("[tx:"+t.id+"]")):true;
+ return`<h3>${t.id?"Edit":"Catat"} transaksi</h3><div id="tf2" data-id="${t.id||""}">
+ <input type="hidden" name="asset" value="${asset}"><input type="hidden" name="type" value="${sell?"Sell":"Buy"}">
+ <div class="bt2"><button data-a2="asset" data-v="BTC" class="${asset==="BTC"?"on":""}">BTC</button><button data-a2="asset" data-v="QQQ" class="${q?"on":""}">QQQ</button></div>
+ <div style="margin-top:8px"><a data-a2="copy" class="sm mu" style="cursor:pointer;text-decoration:underline">Isi dari pembelian terakhir aset ini</a></div>
+ <div class="fg" style="margin-top:12px">
+  <label><span id="l_amt">${sell?"Uang diterima":"Uang keluar"} (${q?"US$":"Rp"})</span><input name="amount" inputmode="decimal" value="${t.amount??""}"></label>
+  <label><span id="l_qty">Unit ${sell?"dijual":"didapat"}</span><input name="qty" inputmode="decimal" value="${t.qty??""}"></label>
+  <label>Tanggal<input type="date" name="date" value="${t.date||today()}"></label>
+  <label>Harga per unit<input id="pp" disabled value=""></label>
+  <label class="w">Alasan (opsional)<input name="notes" placeholder="mis. harga turun, tambah BTC / DCA rutin" value="${e(t.notes||"")}"></label>
+ </div>
+ <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px"><input type="checkbox" name="cash" ${linked?"checked":""}><span id="l_cash">${sell?"Tambahkan ke kas":"Kurangi dari kas"}</span></label>
+ <details class="tb"><summary>Tambahan</summary><div class="fg">
+  <label>Biaya transaksi<input name="fee" inputmode="decimal" value="${t.fee??""}"></label>
+  <label>Exchange / broker<input name="venue" value="${e(t.venue||"")}"></label>
+  <label class="w q2" style="${q?"":"display:none"}">Nilai rupiah sebenarnya (kalau tahu)<input name="idr" inputmode="numeric" value="${t.idr!=null&&!t.est?t.idr:""}"></label>
+ </div></details></div>
+ <div style="margin-top:14px;display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;align-items:center"><button data-a2="type" style="padding:6px 10px;color:var(--mu)">${sell?"Ini pembelian":"Ini penjualan"}</button><span><button data-a="cm">Batal</button> <button class="pri" data-a="savetx2">Simpan</button></span></div>`}
+function uF(){const o={};document.querySelectorAll("#tf2 [name]").forEach(i=>o[i.name]=i.type==="checkbox"?i.checked:i.value);return o}
+function uNum(v){return parseFloat(String(v).replace(",","."))}
+function uPrice(){const f=uF(),a=uNum(f.amount),q=uNum(f.qty),p=document.querySelector("#pp");if(p)p.value=a>0&&q>0?(f.asset==="BTC"?idr(a/q):usd(a/q)):""}
+function uLabels(){const f=uF(),s=f.type==="Sell",q=f.asset==="QQQ";document.querySelector("#l_amt").textContent=(s?"Uang diterima":"Uang keluar")+" ("+(q?"US$":"Rp")+")";document.querySelector("#l_qty").textContent="Unit "+(s?"dijual":"didapat");document.querySelector("#l_cash").textContent=s?"Tambahkan ke kas":"Kurangi dari kas"}
+function uBack(){const f=uPend.f,n=uNum;modal(txForm({id:uPend.id||undefined,asset:f.asset,type:f.type,date:f.date,qty:n(f.qty),amount:n(f.amount),fee:n(f.fee)||"",venue:f.venue,notes:f.notes,idr:String(f.idr).trim()===""?null:Number(String(f.idr).replace(/\D/g,"")),est:false}))}
+async function uSaveTx(pend){
+ let f,id;if(pend){f=pend.f;id=pend.id}else{f=uF();id=document.querySelector("#tf2").dataset.id}
+ const asset=f.asset,type=f.type,amount=uNum(f.amount),qty=uNum(f.qty),fee=uNum(f.fee)||0;
+ if(!(amount>0)||!(qty>0)||!f.date){toast("Isi uang, unit, dan tanggal");return}
+ if(type==="Sell"){const h=uHold(asset,f.date,id);if(qty>h+1e-9){toast("Penjualan melebihi kepemilikan ("+qy(h)+" "+asset+")");return}}
+ const price=amount/qty,mk=uMkt(asset,f.date),warns=[];
+ if(f.date>today())warns.push("Tanggal ada di masa depan.");
+ if(mk&&Math.abs(price/mk-1)>(asset==="BTC"?0.08:0.05))warns.push(`Harga ${asset==="BTC"?idr(price):usd(price)} berbeda ${(Math.abs(price/mk-1)*100).toFixed(1)}% dari harga acuan hari itu (${asset==="BTC"?idr(mk):usd(mk)}).`);
+ if(Array.isArray(DP)&&DP.length&&f.date<DP[0].day)warns.push("Tanggal ini sebelum riwayat harga yang tersedia, jadi nilainya tidak bisa dihitung untuk periode itu.");
+ if(warns.length&&!pend){uPend={f,id};modal(`<h3>Periksa dulu</h3><ul style="padding-left:18px;line-height:1.7">${warns.map(w=>"<li>"+e(w)+"</li>").join("")}</ul><div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button data-a2="back">Kembali ubah</button><button class="pri" data-a2="force">Tetap simpan</button></div>`);return}
+ let idrV,est=false;const net=type==="Sell"?amount-fee:amount+fee;
+ if(asset==="BTC")idrV=net;
+ else{const g=String(f.idr).trim()===""?null:Number(String(f.idr).replace(/\D/g,""));if(g){idrV=g}else{const fx=uFx(f.date);idrV=fx?Math.round(net*fx):null;est=true}}
+ const o={id:id||uid(),asset,type,date:f.date,qty,price,amount,fee,cur:asset==="QQQ"?"USD":"IDR",venue:f.venue||"",notes:f.notes||"",idr:idrV,est};
+ const b0=calc(),i=S.tx.findIndex(x=>x.id===o.id);i>=0?S.tx[i]=o:S.tx.push(o);
+ S.cash=S.cash.filter(c=>!(c.note||"").startsWith("[tx:"+o.id+"]"));
+ const cashDone=!!(f.cash&&o.idr);
+ if(cashDone)S.cash.push({id:uid(),date:o.date,type:type==="Buy"?"Investment Allocation":"Cash In",amount:o.idr,note:`[tx:${o.id}] ${type==="Buy"?"Beli":"Jual"} ${asset}`});
+ uRebuild();
+ modal('<h3>Menyimpan…</h3><p class="mu">Menunggu konfirmasi dari database.</p>');
+ const ok=await saveNow();render();
+ if(!ok){modal('<h3>Belum tersimpan</h3><p>Perubahan ada di layar ini, tapi database belum menerimanya. Jangan tutup halaman, lalu coba lagi.</p><div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button data-a="cm">Tutup</button><button class="pri" data-a="retry">Coba lagi</button></div>');return}
+ uReport(b0,calc(),o,cashDone,warns)}
+function uReport(b,a,o,cashDone,warns){
+ const k=o.asset==="BTC"?"B":"Q",bk=b[k],ak=a[k],btc=o.asset==="BTC",fmP=btc?idr:usd,mo=o.date.slice(0,7);
+ const bs=b.mv>0&&bk.mv!=null?(bk.mv/b.mv*100).toFixed(1).replace(".",",")+"%":"—",as=a.mv>0&&ak.mv!=null?(ak.mv/a.mv*100).toFixed(1).replace(".",",")+"%":"—";
+ const spent=S.tx.filter(t=>t.type==="Buy"&&t.date.startsWith(mo)).reduce((x,t)=>x+(+t.idr||0),0),bd=+S.set.budget||0;
+ const row=(l,v)=>`<tr><td>${l}</td><td>${v}</td></tr>`;
+ modal(`<h3>Transaksi tersimpan</h3><div class="sm mu">${o.type==="Buy"?"Beli":"Jual"} ${o.asset} · ${qy(o.qty)} · ${fmP(o.amount)} · ${fd(o.date)}</div>
+ <table style="margin-top:10px">${row("Kepemilikan",qy(bk.q)+" → <b>"+qy(ak.q)+"</b> "+o.asset)}${row("Harga rata-rata",(bk.q?fmP(bk.avg):"—")+" → <b>"+(ak.q?fmP(ak.avg):"—")+"</b>")}${row("Porsi di portofolio",bs+" → <b>"+as+"</b>")}${row("Anggaran "+fm(mo),"terpakai "+idr(spent)+" dari "+idr(bd)+" · sisa <b>"+idr(bd-spent)+"</b>")}</table>
+ ${cashDone?`<div class="sm mu" style="margin-top:8px">Kas ${o.type==="Buy"?"dikurangi":"ditambah"} ${idr(o.idr)}.</div>`:""}
+ ${o.est&&btc===false?'<div class="note" style="margin-top:10px">Nilai rupiah dihitung dari kurs historis hari itu, bukan kurs broker. Isi nilai aslinya lewat Edit kalau kamu tahu.</div>':""}
+ ${warns.length?`<div class="note" style="margin-top:10px">Peringatan yang kamu abaikan: ${warns.map(w=>e(w)).join(" ")}</div>`:""}
+ <div style="margin-top:14px;text-align:right"><button data-a="cm">Tutup</button></div>`)}
+
+/* --- klik --- */
+document.addEventListener("click",async ev=>{const g=s=>ev.target.closest(s);
+ const b2=g("[data-a2]"),hd=g("[data-hide]"),a=g("[data-a]");
+ if(hd){uHide=!uHide;try{localStorage.setItem("hide",uHide?"1":"")}catch(x){}document.body.classList.toggle("hide-on",uHide);render();return}
+ if(b2){const k=b2.dataset.a2;
+  if(k==="asset"){const v=b2.dataset.v;document.querySelector("#tf2 [name=asset]").value=v;document.querySelectorAll("[data-a2=asset]").forEach(x=>x.classList.toggle("on",x.dataset.v===v));document.querySelectorAll(".q2").forEach(x=>x.style.display=v==="QQQ"?"":"none");uLabels();uPrice()}
+  else if(k==="type"){const h=document.querySelector("#tf2 [name=type]");h.value=h.value==="Buy"?"Sell":"Buy";b2.textContent=h.value==="Buy"?"Ini penjualan":"Ini pembelian";uLabels()}
+  else if(k==="copy"){const as=uF().asset,L=[...S.tx].filter(t=>t.type==="Buy"&&t.asset===as).sort((x,y)=>x.date<y.date?1:-1)[0];if(!L){toast("Belum ada pembelian "+as);return}
+   const set=(n,v)=>{document.querySelector("#tf2 [name="+n+"]").value=v==null?"":v};set("amount",L.amount);set("qty",L.qty);set("notes",L.notes);set("date",today());uPrice()}
+  else if(k==="force"&&uPend){const p=uPend;uPend=null;await uSaveTx(p)}
+  else if(k==="back"&&uPend){uBack()}
+  return}
+ if(a){const k=a.dataset.a;
+  if(k==="savetx2")await uSaveTx();
+  else if(k==="retry"){const ok=await saveNow();if(ok){closeM();toast("Tersimpan")}}
+  else if(k==="repeat"){const L=[...S.tx].filter(t=>t.type==="Buy").sort((x,y)=>x.date<y.date?1:-1)[0];if(!L){toast("Belum ada pembelian");return}modal(txForm({asset:L.asset,type:"Buy",date:today(),qty:L.qty,amount:L.amount,notes:L.notes,venue:L.venue,fee:L.fee}));uPrice()}
+  else if(k==="deltx2"){const id=a.dataset.id;S.cash=S.cash.filter(c=>!(c.note||"").startsWith("[tx:"+id+"]"));uRebuild();render();await saveNow()}}});
+document.addEventListener("input",ev=>{if(ev.target.closest&&ev.target.closest("#tf2"))uPrice()});
+
+/* --- heatmap tanpa pilihan mata uang di atas --- */
+function heatCard(){const price=hmMode==="price";if(price)ensureMon();
+ const tg=`<div class="hd" style="margin:0 0 12px"><div class="seg"><button class="${price?"on":""}" data-hm="price">Harga aset</button><button class="${price?"":"on"}" data-hm="contrib">Kontribusi ke portofolio</button></div></div>`;
+ const lg='<div class="lg" style="align-items:center"><span>turun</span><span style="display:inline-block;width:120px;height:8px;border-radius:4px;background:linear-gradient(90deg,rgba(240,96,93,.95),rgba(240,96,93,.12),rgba(62,207,142,.12),rgba(62,207,142,.95))"></span><span>naik</span><span>garis putus-putus: bulan belum penuh · kosong: belum ada data · ketuk sel untuk rincian</span></div>';
+ let body;
+ if(price&&MON===null)body='<div class="emp">Memuat data bulanan…</div>';
+ else if(price&&(!Array.isArray(MON)||!MON.length))body='<div class="emp">Data harga bulanan belum tersedia. Pastikan tabel <b>price_monthly</b> sudah dibuat dan workflow Backfill history sudah dijalankan.</div>';
+ else if(!price&&!(S.daily||[]).length)body='<div class="emp">Belum ada data harian.</div>';
+ else{const note=price?"Return harga asetnya sendiri dalam rupiah, tidak terpengaruh kapan kamu membeli.":"Untung/rugi rupiah tiap aset per bulan: perubahan nilai dikurangi setoran."+(S.tx.some(t=>t.asset==="QQQ"&&t.est)?" Angka QQQ memuat estimasi modal rupiah.":"");
+  body='<div class="hmw">'+heatAsset("BTC")+heatAsset("QQQ")+"</div>"+lg+`<div class="sm mu" style="margin-top:8px">${note}</div>`}
+ return`<div class="cd"><h3>Performa bulanan per aset</h3>${tg}${body}</div>`}
+function heatDetail(a,m){const end='<div style="margin-top:14px;text-align:right"><button data-a="cm">Tutup</button></div>';
+ if(hmMode==="price"){const I=monIdx(),xi=assetRet(a,m,I,"idr"),xn=assetRet(a,m,I,"nat");if(!xi&&!xn)return;
+  modal(`<h3>${a} · ${fm(m)}</h3><div class="g2" style="margin-top:8px">${stat("Return dalam rupiah",tw(xi&&xi.r))}${stat("Return mata uang asli (USD)",tw(xn&&xn.r))}${stat("Harga awal (Rp)",xi?idr(xi.s):"—")}${stat("Harga akhir (Rp)",xi?idr(xi.e):"—")}${stat("Harga awal (US$)",xn?usd(xn.s):"—")}${stat("Harga akhir (US$)",xn?usd(xn.e):"—")}</div>${(xi||xn).part?'<div class="note" style="margin-top:10px">Bulan ini belum penuh, atau datanya baru mulai di tengah bulan, jadi return-nya parsial.</div>':""}${a==="BTC"?'<div class="sm mu" style="margin-top:8px">BTC dalam USD dihitung dari BTC/IDR dibagi USD/IDR.</div>':""}${end}`)}
+ else{const x=contrib(a,m);if(!x)return;
+  modal(`<h3>${a} · ${fm(m)}</h3><div class="g2" style="margin-top:8px">${stat("Nilai awal",idr(x.v0))}${stat("Setoran bulan ini",idr(x.flow))}${stat("Nilai akhir",idr(x.v1))}${stat("Kontribusi",`<span class="${cl(x.c)}">${idr(x.c)}</span>`)}</div>${x.part?'<div class="note" style="margin-top:10px">Bulan pertama atau bulan berjalan: belum penuh.</div>':""}${a==="QQQ"&&S.tx.some(t=>t.asset==="QQQ"&&t.est)?'<div class="note" style="margin-top:10px">Setoran QQQ memuat estimasi modal rupiah, jadi kontribusinya ikut kurang pasti.</div>':""}${end}`)}}
+
+/* --- pemasangan ke halaman --- */
+function uCmp(){const ms=[...new Set([...S.tx.map(t=>t.date.slice(0,7)),...S.snaps.map(s=>s.date.slice(0,7))])].sort().reverse().slice(0,6);if(!ms.length)return"";
+ return`<div class="cd"><h3>Keputusan vs tindakan</h3>${ms.map(m=>{const sn=[...S.snaps].filter(s=>s.date.startsWith(m)).sort((x,y)=>x.date<y.date?1:-1)[0],T=S.tx.filter(t=>t.date.startsWith(m)).sort((x,y)=>x.date<y.date?-1:1);
+  return`<div class="row" style="align-items:flex-start"><div style="min-width:90px"><b>${fm(m)}</b></div><div class="f"><div class="sm">${sn?`Keputusan: <span class="pill QQQ">${e(sn.rec)}</span> ${e(sn.why||"")}`:'<span class="mu">belum ada review</span>'}</div>${T.length?T.map(t=>`<div class="sm" style="margin-top:4px">${t.type==="Buy"?"Beli":"Jual"} ${t.asset} ${qy(t.qty)} · ${t.asset==="BTC"?idr(t.amount):usd(t.amount)} · ${fd(t.date)}${t.notes?' · <span class="mu">'+e(t.notes)+"</span>":""}</div>`).join(""):'<div class="sm mu" style="margin-top:4px">tidak ada transaksi</div>'}</div></div>`}).join("")}</div>`}
+function uCash(){return'<div style="margin-top:22px"></div>'+pCash().replace(/<h2>[^<]*Cash Management<\/h2>/,'<h2 style="font-size:17px">Kas</h2>').replace(/\[tx:[0-9a-f-]+\]\s?/g,"")}
+function uManual(){const P=S.prices,pi=(k,l,cur)=>`<label class="mu sm">${l}<input data-p="${k}" inputmode="decimal" value="${P[k]&&P[k].v!=null?P[k].v:""}" placeholder="manual"></label><div class="sm mu" style="align-self:end;padding-bottom:10px">${P[k]?cur+" · "+e(P[k].src||"manual")+" · "+new Date(P[k].ts).toLocaleString("id-ID"):"belum diisi"}</div>`;
+ return`<div class="cd"><h3>Harga manual (cadangan)</h3><div class="note">Harga biasanya terisi otomatis tiap hari. Isi ini hanya kalau jadwalnya gagal.</div><div class="fg">${pi("btc","BTC/IDR","IDR")}${pi("qqq","QQQ (USD)","USD")}${pi("fx","USD/IDR","IDR")}</div><div class="sm mu" style="margin-top:8px">Isi lalu keluar dari kolom untuk menyimpan.</div></div>`}
+{const _o=PG.overview;PG.overview=()=>{let h=_o();
+ const lp=Math.max(0,...["btc","qqq","fx"].map(k=>(S.prices[k]&&S.prices[k].ts)||0));
+ if(lp&&(Date.now()-lp)/864e5>2){const d=Math.floor((Date.now()-lp)/864e5);h=h.replace(/Harga diperbarui: [^<]*/,m=>`<span class="wn">${m} · sudah ${d} hari, cek jadwal harian di GitHub Actions</span>`)}
+ const tb=+S.set.targetBTC;
+ if(tb>0&&tb<100){const c=calc();if(c.mv>0&&c.B.mv!=null){const bs=c.B.mv/c.mv*100,df=bs-tb;h=h.replace('<div class="sm mu">Cash is also a position.</div>',()=>`<div class="sm mu" style="margin-bottom:6px">BTC ${bs.toFixed(0)}% (target ${tb}%, ${df>=0?"lebih":"kurang"} ${Math.abs(df).toFixed(0)} poin)</div><div class="sm mu">Cash is also a position.</div>`)}}
+ return h.replace('href="#market"','href="#settings"').replace("Isi harga di Market Insights →","Isi harga di Settings →")}}
+{const _t=PG.tx;PG.tx=()=>{let h=_t();const mo=today().slice(0,7),B=S.tx.filter(t=>t.date.startsWith(mo)&&t.type==="Buy"),has=a=>B.some(t=>t.asset===a),sp=B.reduce((x,t)=>x+(+t.idr||0),0),bd=+S.set.budget||0,yn=a=>has(a)?'<span class="gr">sudah</span>':'<span class="wn">belum</span>';
+ const ck=`<div class="cd" style="padding:12px 16px"><b>${fm(mo)}</b> · BTC ${yn("BTC")} · QQQ ${yn("QQQ")} · terpakai ${idr(sp)} dari ${idr(bd)} (sisa ${idr(bd-sp)})</div>`;
+ return h.replace('<div class="bar">',()=>ck+'<div class="bar">').replace('<button class="pri" data-a="addtx">','<button data-a="repeat">Ulangi pembelian terakhir</button> <button class="pri" data-a="addtx">')}}
+{const _f=PG.portfolio;PG.portfolio=()=>_f().replace(/<div style="margin-top:12px"><svg class="ch"[\s\S]*?<\/div><\/div>/g,"")+uCash()}
+{const _p=PG.perf;PG.perf=()=>_p().replace(/<div class="cd"><h3>Invested Capital vs Market Value<\/h3>[\s\S]*?<\/div><\/div>/,"").replace(/<div class="cd"><h3>Snapshot History[\s\S]*$/,"")}
+{const _r=PG.review;PG.review=()=>_r().replace('<div class="cd"><h3>Buat snapshot baru</h3>',()=>uCmp()+'<div class="cd"><h3>Buat snapshot baru</h3>').replace(/Market Insights/g,"Settings")}
+{const _s=PG.settings;PG.settings=()=>_s().replace(/<label>(Base currency|Primary assets|Theme \/ Data source)<input[^>]*disabled><\/label>/g,"").replace("<label>Monthly review date",()=>`<label>Target alokasi BTC (%)<input data-s="targetBTC" inputmode="numeric" value="${S.set.targetBTC||""}" placeholder="mis. 70"></label><label>Monthly review date`)+uManual()}
+PG.market=()=>PG.settings();PG.cash=()=>PG.portfolio();
  start();
 </script></body></html>
