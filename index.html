@@ -673,5 +673,62 @@ function uManual(){const P=S.prices,pi=(k,l,cur)=>`<label class="mu sm">${l}<inp
 {const _r=PG.review;PG.review=()=>_r().replace('<div class="cd"><h3>Buat snapshot baru</h3>',()=>uCmp()+'<div class="cd"><h3>Buat snapshot baru</h3>').replace(/Market Insights/g,"Settings")}
 {const _s=PG.settings;PG.settings=()=>_s().replace(/<label>(Base currency|Primary assets|Theme \/ Data source)<input[^>]*disabled><\/label>/g,"").replace("<label>Monthly review date",()=>`<label>Target alokasi BTC (%)<input data-s="targetBTC" inputmode="numeric" value="${S.set.targetBTC||""}" placeholder="mis. 70"></label><label>Monthly review date`)+uManual()}
 PG.market=()=>PG.settings();PG.cash=()=>PG.portfolio();
+ /* ===== tema gelap/terang dan gaya bersih ===== */
+let uTheme="dark",uEmail="";
+try{const s=localStorage.getItem("theme");if(s==="light"||s==="dark")uTheme=s}catch(x){}
+function uApplyTheme(){document.documentElement.setAttribute("data-theme",uTheme)}
+uApplyTheme();
+{const st=document.createElement("style");st.id="thm";st.textContent=`
+:root{--bg:#0B0F14;--cd:#11161D;--cd2:#171D26;--ln:#1F2833;--tx:#EEF1F6;--mu:#8B95A7;--gr:#3ECF8E;--rd:#F0605D;--bt:#F7931A;--qq:#7C8CFF;--wn:#E8C547;--sh:none;--pt:#06281a}
+:root[data-theme="light"]{--bg:#F4F6F9;--cd:#FFFFFF;--cd2:#F1F4F8;--ln:#E3E8EF;--tx:#0F1720;--mu:#5B6675;--gr:#0B7A53;--rd:#C8352F;--bt:#A85A00;--qq:#4F5FD6;--wn:#8A6500;--sh:0 1px 2px rgba(16,24,40,.05);--pt:#FFFFFF;color-scheme:light}
+html{background:var(--bg)}
+body{font-variant-numeric:tabular-nums}
+main{padding:28px 32px 70px}
+h2{font-size:22px;font-weight:600;letter-spacing:-.3px}
+h3{font-size:14px;font-weight:600}
+.cd{border-radius:18px;padding:18px;box-shadow:var(--sh);border-color:var(--ln)}
+.m:hover{transform:none;border-color:var(--mu)}
+.g4 .cd{min-height:112px;display:flex;flex-direction:column;justify-content:space-between}
+.g4 .cd .mu.sm{font-size:12px}
+.big{font-size:24px;font-weight:600;letter-spacing:-.4px}
+button,input,select,textarea{border-color:var(--ln);background:var(--cd2);border-radius:10px}
+button:hover{border-color:var(--mu)}
+.pri{background:var(--gr);border-color:var(--gr);color:var(--pt)}
+#toast{color:var(--pt)}
+.seg{display:inline-flex;gap:2px;border:1px solid var(--ln);border-radius:10px;padding:2px;background:var(--cd2)}
+.seg+.seg{margin-left:8px}
+.seg button,.seg button:hover{margin:0;border:0;background:transparent;color:var(--mu);border-radius:8px;padding:4px 10px}
+.seg button.on{background:var(--cd);color:var(--tx);box-shadow:var(--sh)}
+th{font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.4px;color:var(--mu)}
+td{padding:11px 6px}
+nav{padding:20px 14px;gap:2px}
+nav .logo{font-size:13px;font-weight:600;letter-spacing:.6px;padding:0 10px 2px}
+nav a{position:relative;border:1px solid transparent;padding:9px 10px;cursor:pointer}
+nav a.on{background:var(--cd);border-color:var(--ln);color:var(--tx)}
+nav a.on::before{content:"";position:absolute;left:-14px;top:9px;bottom:9px;width:3px;border-radius:2px;background:var(--gr)}
+.uprof{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--ln);border-radius:12px;margin-top:6px;background:var(--cd)}
+.uav{width:28px;height:28px;border-radius:50%;background:var(--cd2);display:flex;align-items:center;justify-content:center;font-weight:600;flex:none}
+.uem{font-size:12px;min-width:0;display:flex;flex-direction:column;gap:2px;overflow:hidden;text-overflow:ellipsis}
+nav .uem a{display:inline;padding:0;border:0;color:var(--mu);font-size:12px}
+nav .uem a:hover{background:transparent;color:var(--tx)}
+svg [stroke="#293241"]{stroke:var(--ln)}
+svg [fill="#293241"]{fill:var(--ln)}
+.hmc{color:var(--tx)}
+[style*="dashed #EEF1F6"]{outline-color:var(--tx)!important}
+:root[data-theme="light"] .note{background:#FFF8E1;border-color:#E9D58A}
+@media(max-width:800px){.uprof{display:none}main{padding:16px 14px 90px}}
+`;document.head.appendChild(st)}
+
+/* --- tombol tema dan profil di menu --- */
+const uSun='<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const uMoon='<svg class="i" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/></svg>';
+function uNavExtra(){return`<a data-theme-toggle="1" title="Ganti tema">${uTheme==="dark"?uSun:uMoon}<span>${uTheme==="dark"?"Tema terang":"Tema gelap"}</span></a>`+(uEmail?`<div class="uprof"><div class="uav">${e(uEmail.charAt(0).toUpperCase())}</div><div class="uem"><span>${e(uEmail)}</span><a data-a="logout">Keluar</a></div></div>`:"")}
+const uR0=render;
+render=function(){uR0();const n=$("#nv");if(n&&n.insertAdjacentHTML)n.insertAdjacentHTML("beforeend",uNavExtra())};
+document.addEventListener("click",ev=>{const t=ev.target.closest("[data-theme-toggle]");if(!t)return;uTheme=uTheme==="dark"?"light":"dark";try{localStorage.setItem("theme",uTheme)}catch(x){}uApplyTheme();render()});
+try{SB.auth.getSession().then(r=>{const u=r&&r.data&&r.data.session&&r.data.session.user;if(u){uEmail=u.email||"";try{render()}catch(x){}}}).catch(()=>{})}catch(x){}
+
+/* --- warna sel heatmap menyesuaikan tema agar tetap terbaca --- */
+{const _p=PG.perf;PG.perf=()=>{const h=_p();if(uTheme!=="dark")return h;return h.replace(/(class="hmc" data-cell="[^"]*" style="background:rgba\((?:62,207,142|240,96,93),)([\d.]+)\)/g,(m,p,a)=>p+(0.1+(parseFloat(a)-0.1)*(0.4/0.85)).toFixed(2)+")")}}
  start();
 </script></body></html>
