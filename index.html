@@ -800,7 +800,7 @@ function uSpark(vals,col){vals=vals.filter(x=>x!=null);if(vals.length<2)return""
  h=h.replace(/<div class="cd m"><div class="mu sm">([^<]*)<\/div><div class="big ([^"]*)">([^<]*)<\/div><div class="sm ([^"]*)">([^<]*)<\/div><\/div>/g,(m,lb,cls,val,sc,sub)=>{const nm=lb.replace(/^[^A-Za-z]+/,""),k=K[nm];if(!k)return m;
   const s2=sub.replace("Your money is on a mission.",tgl?"per "+tgl:"").replace("termasuk estimasi IDR QQQ","termasuk estimasi").replace("modal BTC + QQQ","BTC + QQQ"),col=k[4]||sg(tr(k[3]));
   return`<div class="cd m"><div class="mu sm">${k[0]}</div><div class="big ${cls}" title="${k[2]}">${k[1]}</div><div class="sm ${sc}">${s2}</div>${uSpark(k[3],col)}</div>`});
- h=h.replace(/(Good morning|Good afternoon|Good evening|Good night), Investor\./,(m,g)=>({"Good morning":"Selamat pagi","Good afternoon":"Selamat siang","Good evening":"Selamat sore","Good night":"Selamat malam"})[g]+", Investor")
+ h=h.replace(/(Good morning|Good afternoon|Good evening|Good night), Investor\./,(m,g)=>({"Good morning":"Selamat pagi","Good afternoon":"Selamat siang","Good evening":"Selamat sore","Good night":"Selamat malam"})[g]+", Hanif")
   .replace("＋ Add Transaction","+ Transaksi").replace("📅 Monthly Review","Review").replace("Portfolio Performance","Performa portofolio").replace("Asset Allocation","Alokasi aset");
  h=h.replace(/BTC (\d+)% \(target (\d+)%, (lebih|kurang) (\d+) poin\)/,(m,bs,tb,w,n)=>{const amt=c.mv>0&&c.B.mv!=null?Math.abs(c.B.mv/c.mv*100-tb)/100*c.mv:null;return`BTC ${bs}% · target ${tb}% · selisih ${w} ${n} poin${amt!=null?" (sekitar "+uJt(amt)+")":""}`});
  h=h.replace(/<div class="cd"><h3>Portfolio Activity<\/h3>[\s\S]*?View All Transactions<\/button><\/div><\/div>/,()=>uAct());
