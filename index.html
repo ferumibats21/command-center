@@ -730,5 +730,80 @@ try{SB.auth.getSession().then(r=>{const u=r&&r.data&&r.data.session&&r.data.sess
 
 /* --- warna sel heatmap menyesuaikan tema agar tetap terbaca --- */
 {const _p=PG.perf;PG.perf=()=>{const h=_p();if(uTheme!=="dark")return h;return h.replace(/(class="hmc" data-cell="[^"]*" style="background:rgba\((?:62,207,142|240,96,93),)([\d.]+)\)/g,(m,p,a)=>p+(0.1+(parseFloat(a)-0.1)*(0.4/0.85)).toFixed(2)+")")}}
+ /* ===== tahap 2: grafik area, mini grafik, donut, kolom pembanding ===== */
+{const st=document.createElement("style");st.textContent=".g4 .cd{position:relative}.spk{position:absolute;right:18px;top:46px;overflow:visible}.tw2{overflow-x:auto}";document.head.appendChild(st)}
+function uJt(n){if(n==null)return"—";const a=Math.abs(n);return a<1e6?idr(n):(n<0?"-":"")+"Rp"+(a/1e6).toFixed(2).replace(".",",")+" jt"}
+let uCm=null,uCmK="";
+function uCum(d){const R=S.daily||[];if(!R.length)return null;const k=R.length+":"+R[R.length-1].day+":"+R[R.length-1].total;
+ if(uCmK!==k){uCm={};let g=1,pv=null;for(const r of R){if(pv&&pv.total!=null&&r.total!=null&&pv.total>0)g*=(r.total-r.flow)/pv.total;uCm[r.day]=g-1;pv=r}uCmK=k}
+ return uCm[d]==null?null:uCm[d]}
+
+/* --- grafik area dengan gradasi --- */
+function chart(P,id){
+ if((id==="ov"||id==="pf")&&view==="D")P=cut(dailyPts());
+ if(!P.length)return'<div class="emp">📭 Belum ada data. Tambahkan transaksi pertama.</div>';
+ if(P[0].m.length>7){const mp=new Map((S.daily||[]).map(r=>[r.day,r]));P=P.map(p=>{const r=mp.get(p.m);return{...p,btc:r?r.btc:null,qqq:r?r.qqq:null}})}
+ CH[id]=P;const W=640,H=260,L=46,R=10,T=12,Bt=26,v=P.flatMap(p=>[p.cap,p.mv]).filter(x=>x!=null),mx=Math.max(...v,1)*1.1;
+ const lb=m=>m.length>7?new Date(m+"T00:00").toLocaleDateString("id-ID",{day:"numeric",month:"short"}):fm(m),sp=Math.ceil(P.length/7);
+ const x=i=>L+(P.length>1?i*(W-L-R)/(P.length-1):(W-L-R)/2),y=n=>T+(1-n/mx)*(H-T-Bt),base=y(0);
+ const ln=k=>{let d="",s=0;P.forEach((p,i)=>{if(p[k]==null){s=0;return}d+=(s?"L":"M")+x(i).toFixed(1)+" "+y(p[k]).toFixed(1);s=1});return d};
+ let ar="",run=[];const flush=()=>{if(run.length){ar+="M"+x(run[0]).toFixed(1)+" "+base.toFixed(1)+run.map(i=>"L"+x(i).toFixed(1)+" "+y(P[i].mv).toFixed(1)).join("")+"L"+x(run[run.length-1]).toFixed(1)+" "+base.toFixed(1)+"Z";run=[]}};
+ P.forEach((p,i)=>{if(p.mv==null)flush();else run.push(i)});flush();
+ let g="";for(let i=0;i<=4;i++){const n=mx*i/4/1.1*1.1;g+=`<line x1="${L}" x2="${W-R}" y1="${y(n).toFixed(1)}" y2="${y(n).toFixed(1)}" stroke="#293241" stroke-dasharray="3 4"/><text x="${L-6}" y="${(y(n)+3).toFixed(1)}" text-anchor="end">${String(sh(n)).replace("jt"," jt")}</text>`}
+ const dots=(k,c)=>P.length>40?"":P.map((p,i)=>p[k]==null?"":`<circle cx="${x(i)}" cy="${y(p[k])}" r="3.5" fill="${c}"/>`).join("");
+ const xl=P.map((p,i)=>i%sp===0?`<text x="${x(i)}" y="${H-8}" text-anchor="middle">${lb(p.m)}</text>`:"").join("");
+ const hv=P.map((p,i)=>`<rect data-ch="${id}" data-i="${i}" x="${x(i)-(W-L-R)/Math.max(P.length,1)/2}" y="0" width="${(W-L-R)/Math.max(P.length,1)}" height="${H}" fill="transparent"/>`).join("");
+ const pend=P.some(p=>p.mv==null),gid="ga"+id;
+ return`<svg class="ch" viewBox="0 0 ${W} ${H}"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--gr);stop-opacity:.32"/><stop offset="1" style="stop-color:var(--gr);stop-opacity:0"/></linearGradient></defs>${g}${xl}<path d="${ar}" fill="url(#${gid})"/><path d="${ln("cap")}" fill="none" style="stroke:var(--mu)" stroke-width="1.6" stroke-dasharray="5 4"/><path d="${ln("mv")}" fill="none" style="stroke:var(--gr)" stroke-width="2.4" stroke-linejoin="round"/>${dots("cap","var(--mu)")}${dots("mv","var(--gr)")}${hv}</svg>
+ <div class="lg"><span><i class="dot" style="background:var(--gr)"></i>Nilai portofolio</span><span><i class="dot" style="background:var(--mu)"></i>Modal kumulatif (putus-putus)</span>${pend?'<span class="wn">⏳ Nilai belum tersedia untuk sebagian periode</span>':""}</div>`}
+document.addEventListener("mouseover",ev=>{const t=ev.target;if(!t.dataset||t.dataset.i==null)return;const A=CH[t.dataset.ch];if(!A)return;const i=+t.dataset.i,p=A[i];if(!p||p.m.length<=7)return;
+ const q=A[i-1],u=p.mv==null?null:p.mv-p.cap;let dd=null;if(q&&q.mv!=null&&p.mv!=null)dd=p.mv-q.mv-(p.flow||0);
+ $("#tip").innerHTML=`<b>${fd(p.m)}</b><br>Nilai: ${idr(p.mv)} · Modal: ${idr(p.cap)}<br>Untung/rugi: <span class="${cl(u)}">${idr(u)}</span><br>TWR kumulatif: ${tw(uCum(p.m))}<br>BTC ${idr(p.btc)} · QQQ ${idr(p.qqq)}<br>Perubahan hari itu: <span class="${cl(dd)}">${idr(dd)}</span>${p.flow?`<br><span class="mu">Setoran hari itu: ${idr(p.flow)}</span>`:""}`;$("#tip").style.display="block"});
+
+/* --- donut lebih tebal --- */
+function donut(a,b){if(a==null||b==null||a+b<=0)return'<div class="emp">☁️ Isi harga di Settings untuk melihat alokasi.</div>';
+ const T=a+b,C=2*Math.PI*44,la=a/T*C;
+ return`<svg viewBox="0 0 120 120" width="150" height="150" role="img" aria-label="Alokasi aset"><g transform="rotate(-90 60 60)" fill="none" stroke-width="16"><circle cx="60" cy="60" r="44" style="stroke:var(--bt)" stroke-dasharray="${la.toFixed(2)} ${(C-la).toFixed(2)}"/><circle cx="60" cy="60" r="44" style="stroke:var(--qq)" stroke-dasharray="${(C-la).toFixed(2)} ${la.toFixed(2)}" stroke-dashoffset="${(-la).toFixed(2)}"/></g><text x="60" y="56" text-anchor="middle" style="fill:var(--mu)" font-size="9">Total aset</text><text x="60" y="71" text-anchor="middle" style="fill:var(--tx)" font-size="11" font-weight="600">Rp ${(T/1e6).toFixed(1).replace(".",",")} jt</text></svg>`}
+
+/* --- pembanding dan volatilitas --- */
+function uBm(r){if(!r||!Array.isArray(DP)||!DP.length)return null;const base=r.base?addD(r.from,-1):r.from;
+ const at=d=>{let x=null;for(const p of DP){if(p.day>d)break;if(p.btc_price!=null&&p.qqq_price!=null&&p.fx!=null)x=p}return x},a=at(base),b=at(r.to);if(!a||!b)return null;
+ return{btc:+b.btc_price/+a.btc_price-1,qqq:(+b.qqq_price*+b.fx)/(+a.qqq_price*+a.fx)-1}}
+function uVol(r){if(!r)return null;const all=S.daily||[],ix=new Map(all.map((x,i)=>[x.day,i])),rets=[];
+ for(const x of all){if(x.day<r.from||x.day>r.to)continue;const i=ix.get(x.day),pv=all[i-1];if(pv&&pv.total!=null&&x.total!=null&&pv.total>0)rets.push((x.total-x.flow)/pv.total-1)}
+ if(rets.length<10)return null;const m=rets.reduce((a,b)=>a+b,0)/rets.length;return Math.sqrt(rets.reduce((a,b)=>a+(b-m)*(b-m),0)/(rets.length-1))}
+function retCard(link){const P0=periods();if(!P0.length)return"";
+ const yr=today().slice(0,4),showY=S.daily[0].day.slice(0,4)<yr,P=P0.filter(p=>p[0]!=="ytd"||showY),full=!link,nc=full?5:2;
+ const rows=P.map(([k,l,sub,r])=>{let c;
+  if(!r)c=`<td colspan="${nc}" class="mu">belum cukup data</td>`;
+  else{c=`<td>${tw(r.twr)}</td><td>${tw(r.xirr)}${r.xAnn?'<span class="mu sm">/thn</span>':""}</td>`;
+   if(full){const b=uBm(r),v=uVol(r);c+=`<td>${b?tw(b.btc):'<span class="mu">—</span>'}</td><td>${b?tw(b.qqq):'<span class="mu">—</span>'}</td><td>${v==null?'<span class="mu">—</span>':(v*100).toFixed(1).replace(".",",")+"%"}</td>`}}
+  return`<tr data-row="${k}"><td>${l} <span class="mu sm">${sub}</span></td>${c}</tr>`}).join("");
+ const head=`<tr><th>Periode</th><th><span class="tap" data-ret="twr">TWR</span></th><th><span class="tap" data-ret="xirr">XIRR</span></th>${full?'<th><span class="tap" data-bm="1">BTC saja</span></th><th><span class="tap" data-bm="1">QQQ saja</span></th><th><span class="tap" data-vol="1">Volatilitas</span></th>':""}</tr>`;
+ return`<div class="cd"><div class="hd" style="margin:0 0 6px"><h3 style="margin:0">Return</h3><div class="sm mu">data sampai ${fd(S.daily[S.daily.length-1].day)} · ketuk untuk penjelasan</div></div>
+ <div class="tw2"><table>${head}${rows}</table></div>
+ <div class="sm mu" style="margin-top:10px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">${showY?"":`<span>Baris "Tahun ini" muncul mulai ${+yr+1}, saat angkanya berbeda dari sejak awal</span>`}${full?"<span>BTC saja dan QQQ saja: pembanding hipotetis. Volatilitas: simpangan baku return harian.</span>":'<a data-go="perf" style="cursor:pointer;color:var(--tx)">Lihat detail di Performance</a>'}</div></div>`}
+document.addEventListener("click",ev=>{const v=ev.target.closest("[data-vol]"),b=ev.target.closest("[data-bm]");if(!v&&!b)return;const end='<div style="margin-top:14px;text-align:right"><button data-a="cm">Tutup</button></div>';
+ if(v)modal(`<h3>Volatilitas harian</h3><p>Seberapa besar nilai portofoliomu bergerak naik-turun dalam sehari, diukur dengan simpangan baku return harian (setoran dikeluarkan). Contoh: 3,0% berarti biasanya bergerak sekitar tiga persen per hari, ke atas atau ke bawah.</p><p class="sm mu">Datamu baru sekitar enam bulan, jadi angkanya kasar. Periode dengan kurang dari 10 hari ditampilkan sebagai tanda hubung.</p>${end}`);
+ else modal(`<h3>BTC saja dan QQQ saja</h3><p>Perubahan harga aset itu pada periode yang sama, dalam rupiah, seolah seluruh uangmu ada di aset itu saja. Pembanding untuk TWR portofoliomu.</p><p class="sm mu">Hipotetis, bukan hasil nyata. Tidak memperhitungkan biaya, pajak, atau kemampuan membeli di harga acuan.</p>${end}`)});
+
+/* --- Overview: kartu angka, tabel transaksi, teks --- */
+function uAct(){const L=[...S.tx].sort((a,b)=>a.date<b.date?1:-1).slice(0,5);
+ const rows=L.map(t=>`<tr><td>${t.asset==="BTC"?"₿ BTC":"Ⓠ"}</td><td><span class="pill" style="background:${t.type==="Buy"?"#3ecf8e22":"#f0605d22"};color:${t.type==="Buy"?"var(--gr)":"var(--rd)"}">${t.type==="Buy"?"Beli":"Jual"}</span></td><td>${qy(t.qty)}</td><td>${t.asset==="BTC"?idr(t.amount):usd(t.amount)}</td><td>${fd(t.date)}</td></tr>`).join("");
+ return`<div class="cd"><div class="hd" style="margin:0 0 6px"><h3 style="margin:0">Transaksi terakhir</h3><a data-go="tx" class="sm mu" style="cursor:pointer">Lihat semua</a></div>${L.length?`<div class="tw2"><table><tr><th>Aset</th><th>Jenis</th><th>Unit</th><th>Total</th><th>Tanggal</th></tr>${rows}</table></div>`:'<div class="emp">Belum ada transaksi</div>'}</div>`}
+function uSpark(vals,col){vals=vals.filter(x=>x!=null);if(vals.length<2)return"";const mn=Math.min(...vals),mx=Math.max(...vals),r=(mx-mn)||1,W=72,H=28;
+ const d=vals.map((v,i)=>(i?"L":"M")+(i*W/(vals.length-1)).toFixed(1)+" "+(H-2-(v-mn)/r*(H-4)).toFixed(1)).join("");
+ return`<svg class="spk" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><path d="${d} L${W} ${H} L0 ${H} Z" style="fill:${col};fill-opacity:.12"/><path d="${d}" fill="none" style="stroke:${col}" stroke-width="1.6" stroke-linejoin="round"/></svg>`}
+{const _o=PG.overview;PG.overview=()=>{let h=_o();const c=calc(),R=(S.daily||[]).slice(-30),lp=Math.max(0,...["btc","qqq","fx"].map(k=>(S.prices[k]&&S.prices[k].ts)||0)),tgl=lp?new Date(lp).toLocaleDateString("id-ID",{day:"numeric",month:"short"}):"";
+ const sg=v=>v==null?"var(--mu)":v>=0?"var(--gr)":"var(--rd)",tr=a=>{const x=a.filter(z=>z!=null);return x.length>1?x[x.length-1]-x[0]:null};
+ const K={"Total Invested Capital":["Total modal",uJt(c.cap),idr(c.cap),R.map(r=>r.cost),"var(--mu)"],"Current Portfolio Value":["Nilai sekarang",uJt(c.mv),idr(c.mv),R.map(r=>r.total),null],"Unrealized P/L":["Untung/rugi",uJt(c.upl),idr(c.upl),R.map(r=>r.total==null?null:r.total-r.cost),null],"Portfolio Return":["Return",pc(c.ret),pc(c.ret),R.map(r=>r.total==null||!r.cost?null:(r.total-r.cost)/r.cost),null]};
+ h=h.replace(/<div class="cd m"><div class="mu sm">([^<]*)<\/div><div class="big ([^"]*)">([^<]*)<\/div><div class="sm ([^"]*)">([^<]*)<\/div><\/div>/g,(m,lb,cls,val,sc,sub)=>{const nm=lb.replace(/^[^A-Za-z]+/,""),k=K[nm];if(!k)return m;
+  const s2=sub.replace("Your money is on a mission.",tgl?"per "+tgl:"").replace("termasuk estimasi IDR QQQ","termasuk estimasi").replace("modal BTC + QQQ","BTC + QQQ"),col=k[4]||sg(tr(k[3]));
+  return`<div class="cd m"><div class="mu sm">${k[0]}</div><div class="big ${cls}" title="${k[2]}">${k[1]}</div><div class="sm ${sc}">${s2}</div>${uSpark(k[3],col)}</div>`});
+ h=h.replace(/(Good morning|Good afternoon|Good evening|Good night), Investor\./,(m,g)=>({"Good morning":"Selamat pagi","Good afternoon":"Selamat siang","Good evening":"Selamat sore","Good night":"Selamat malam"})[g]+", Investor")
+  .replace("＋ Add Transaction","+ Transaksi").replace("📅 Monthly Review","Review").replace("Portfolio Performance","Performa portofolio").replace("Asset Allocation","Alokasi aset");
+ h=h.replace(/BTC (\d+)% \(target (\d+)%, (lebih|kurang) (\d+) poin\)/,(m,bs,tb,w,n)=>{const amt=c.mv>0&&c.B.mv!=null?Math.abs(c.B.mv/c.mv*100-tb)/100*c.mv:null;return`BTC ${bs}% · target ${tb}% · selisih ${w} ${n} poin${amt!=null?" (sekitar "+uJt(amt)+")":""}`});
+ h=h.replace(/<div class="cd"><h3>Portfolio Activity<\/h3>[\s\S]*?View All Transactions<\/button><\/div><\/div>/,()=>uAct());
+ return h}}
  start();
 </script></body></html>
